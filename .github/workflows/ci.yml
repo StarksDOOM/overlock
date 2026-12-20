@@ -8,7 +8,7 @@ on:
 jobs:
   backend:
     name: Backend (Build, Unit & Integration Tests)
-    runs-on: ubuntu-lite
+    runs-on: ubuntu-latest
 
     services:
       postgres:
@@ -55,7 +55,7 @@ jobs:
 
   frontend:
     name: Frontend (Lint, Test & Build)
-    runs-on: ubuntu-lite
+    runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4

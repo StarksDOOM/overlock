@@ -109,37 +109,116 @@ export class AllocationService {
       throw new HttpError(400, "INVALID_USER", "user_id is required");
     }
 
-    if (idempotencyKey) {
-      const existing = await idempotencyService.get<AllocationResult>(idempotencyKey);
-      if (existing) {
-        if (existing.status === "COMPLETED" && existing.response) {
-          broadcastEvent({
-            type: "IDEMPOTENCY_HIT",
-            timestamp: new Date().toISOString(),
-            payload: { idempotency_key: idempotencyKey, inventory_id: req.inventory_id },
-          });
-          return { ...existing.response, idempotent_replay: true };
-        }
-        throw new HttpError(
-          409,
-          "IDEMPOTENCY_IN_PROGRESS",
-          "A request with this X-Idempotency-Key is currently being processed"
-        );
-      }
+    const requestHash = idempotencyKey
+      ? idempotencyService.hashRequest({
+          inventory_id: req.inventory_id,
+          user_id: req.user_id.trim(),
+          amount: req.amount,
+        })
+      : undefined;
+    let leaseToken: string | undefined;
 
-      const acquired = await idempotencyService.acquire(idempotencyKey);
-      if (!acquired) {
-        throw new HttpError(
-          409,
-          "IDEMPOTENCY_CONFLICT",
-          "Concurrent duplicate request detected for this X-Idempotency-Key"
-        );
+    if (idempotencyKey && requestHash) {
+      try {
+        const existing = await idempotencyService.get<AllocationResult>(idempotencyKey);
+        if (existing) {
+          if (existing.requestHash && existing.requestHash !== requestHash) {
+            throw new HttpError(
+              409,
+              "IDEMPOTENCY_KEY_REUSED",
+              "X-Idempotency-Key was already used with a different request payload"
+            );
+          }
+          if (existing.status === "COMPLETED" && existing.response) {
+            broadcastEvent({
+              type: "IDEMPOTENCY_HIT",
+              timestamp: new Date().toISOString(),
+              payload: { idempotency_key: idempotencyKey, inventory_id: req.inventory_id },
+            });
+            return { ...existing.response, idempotent_replay: true };
+          }
+          throw new HttpError(
+            409,
+            "IDEMPOTENCY_IN_PROGRESS",
+            "A request with this X-Idempotency-Key is currently being processed"
+          );
+        }
+
+        const acquiredToken = await idempotencyService.acquire(idempotencyKey, requestHash);
+        if (!acquiredToken) {
+          throw new HttpError(
+            409,
+            "IDEMPOTENCY_CONFLICT",
+            "Concurrent duplicate request detected for this X-Idempotency-Key"
+          );
+        }
+        leaseToken = acquiredToken;
+      } catch (err) {
+        if (err instanceof HttpError) {
+          throw err;
+        }
+        // Redis is a fast-path cache/lease; fall through to durable Postgres idempotency
       }
     }
 
     const client = await pgPool.connect();
+    let committed = false;
     try {
       await client.query("BEGIN");
+
+      if (idempotencyKey && requestHash) {
+        const inserted = await client.query(
+          `INSERT INTO idempotency_keys (key, request_hash, status)
+           VALUES ($1, $2, 'PROCESSING')
+           ON CONFLICT (key) DO NOTHING
+           RETURNING key`,
+          [idempotencyKey, requestHash]
+        );
+
+        if (inserted.rows.length === 0) {
+          const existingRowRes = await client.query(
+            "SELECT * FROM idempotency_keys WHERE key = $1 FOR UPDATE",
+            [idempotencyKey]
+          );
+          const existingRow = existingRowRes.rows[0];
+          if (existingRow && String(existingRow.request_hash).trim() !== requestHash) {
+            throw new HttpError(
+              409,
+              "IDEMPOTENCY_KEY_REUSED",
+              "X-Idempotency-Key was already used with a different request payload"
+            );
+          }
+          if (existingRow && existingRow.status === "COMPLETED" && existingRow.response) {
+            await client.query("COMMIT");
+            committed = true;
+            const replayResult = {
+              ...(existingRow.response as AllocationResult),
+              idempotent_replay: true,
+            };
+            try {
+              await idempotencyService.storeResponse(
+                idempotencyKey,
+                existingRow.response as AllocationResult,
+                requestHash,
+                leaseToken
+              );
+            } catch {
+              // Durable response is already in Postgres
+            }
+            broadcastEvent({
+              type: "IDEMPOTENCY_HIT",
+              timestamp: new Date().toISOString(),
+              payload: { idempotency_key: idempotencyKey, inventory_id: req.inventory_id },
+            });
+            return replayResult;
+          }
+          throw new HttpError(
+            409,
+            "IDEMPOTENCY_IN_PROGRESS",
+            "A request with this X-Idempotency-Key is currently being processed"
+          );
+        }
+      }
 
       // Row-level exclusive lock prevents lost updates and double-allocations
       const invResult = await client.query(
@@ -198,16 +277,37 @@ export class AllocationService {
         [req.inventory_id, req.user_id.trim(), req.amount]
       );
 
-      await client.query("COMMIT");
-
       const result: AllocationResult = {
         allocation: mapAllocation(allocResult.rows[0]),
         inventory: mapInventory(updatedInv.rows[0]),
         idempotent_replay: false,
       };
 
-      if (idempotencyKey) {
-        await idempotencyService.storeResponse(idempotencyKey, result);
+      if (idempotencyKey && requestHash) {
+        await client.query(
+          `UPDATE idempotency_keys
+           SET status = 'COMPLETED',
+               response = $2::jsonb,
+               updated_at = NOW()
+           WHERE key = $1`,
+          [idempotencyKey, JSON.stringify(result)]
+        );
+      }
+
+      await client.query("COMMIT");
+      committed = true;
+
+      if (idempotencyKey && requestHash) {
+        try {
+          await idempotencyService.storeResponse(
+            idempotencyKey,
+            result,
+            requestHash,
+            leaseToken
+          );
+        } catch {
+          // Best-effort cache warm; Postgres holds the authoritative response
+        }
       }
 
       broadcastEvent({
@@ -225,9 +325,15 @@ export class AllocationService {
 
       return result;
     } catch (err) {
-      await client.query("ROLLBACK");
-      if (idempotencyKey) {
-        await idempotencyService.release(idempotencyKey);
+      if (!committed) {
+        await client.query("ROLLBACK");
+        if (idempotencyKey) {
+          try {
+            await idempotencyService.release(idempotencyKey, leaseToken);
+          } catch {
+            // Best-effort lease release
+          }
+        }
       }
       throw err;
     } finally {

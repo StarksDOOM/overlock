@@ -123,6 +123,8 @@ Measured in GitHub Actions (`ubuntu-latest`, PostgreSQL 16 + Redis 7 service con
 | `unique-keys` (row-lock) | 10,000 | 250 | 9,750 | 0 avail / 250 res | **0** | 3,210.2 ms | 3,115.0 req/s | 1,787.5 / 2,985.4 / 3,089.2 ms |
 | `same-key-idempotency` | 10,000 | 1 | 9,999 | 249 avail / 1 res | **0** | 260.1 ms | 38,443.9 req/s | 197.3 / 237.7 / 240.9 ms |
 
+*Latency methodology: each request (fulfilled or rejected) is timed end-to-end with `performance.now()` inside `backend/src/scripts/benchmark.ts`, sorted ascending, and reported as nearest-rank percentiles (`Math.ceil((p / 100) * n) - 1`). Because all requests fire simultaneously in-process, times include `pg` pool queueing and Postgres row-lock wait — not just raw SQL execution time.*
+
 ## License
 
 MIT

@@ -259,7 +259,7 @@ export class AllocationService {
 
       const invRes = await client.query(
         `UPDATE physical_inventory
-         SET reserved_stock = GREATEST(reserved_stock - $1, 0),
+         SET reserved_stock = reserved_stock - $1,
              updated_at = NOW()
          WHERE id = $2
          RETURNING *`,
@@ -326,7 +326,7 @@ export class AllocationService {
       const invRes = await client.query(
         `UPDATE physical_inventory
          SET available_stock = available_stock + $1,
-             reserved_stock = GREATEST(reserved_stock - $1, 0),
+             reserved_stock = reserved_stock - $1,
              updated_at = NOW()
          WHERE id = $2
          RETURNING *`,

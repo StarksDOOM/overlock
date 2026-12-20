@@ -4,7 +4,7 @@ A concurrency-safe **inventory allocation state engine** built with **TSOA** (co
 
 ## Origin Story
 
-Overlock grew out of **Rodar** — extracted as a focused, reusable state engine from the hard concurrency problems encountered when managing contested inventory and financial-style allocations in production. Instead of keeping row-locking, idempotency, and auditability buried inside a larger app, Overlock isolates the core ledger pattern into a standalone, contract-first reference implementation that can be stress-tested and verified end to end.
+Overlock grew out of **Rodar** — extracted as a focused, reusable state engine from the hard concurrency problems encountered when managing contested inventory and financial-style allocations. Instead of keeping row-locking, idempotency, and auditability buried inside a larger app, Overlock isolates the core ledger pattern into a standalone, contract-first reference implementation that can be stress-tested and verified end to end.
 
 ## Why Overlock?
 

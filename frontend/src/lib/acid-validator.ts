@@ -22,7 +22,8 @@ export interface AcidCheckResult {
 }
 
 /**
- * Runs all 7 ACID integrity checks comparing a before/after ledger snapshot.
+ * Runs all 7 ledger invariant sanity checks comparing a before/after snapshot.
+ * These verify observable ledger invariants, not formal ACID transaction proofs.
  */
 export function runAcidChecks(
   before: AuditSnapshot,

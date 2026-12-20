@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [master, develop]
+  pull_request:
+
+jobs:
+  backend:
+    name: Backend (Build, Unit & Integration Tests)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: overlock_db
+          POSTGRES_USER: overlock_ledger
+          POSTGRES_PASSWORD: overlock_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U overlock_ledger -d overlock_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql://overlock_ledger:overlock_dev@localhost:5432/overlock_db
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-test-secret
+      NODE_ENV: test
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build --workspace=backend
+      - run: npm run db:migrate --workspace=backend
+      - run: npm test --workspace=backend
+      - run: npm run test:integration --workspace=backend
+      - run: npm run benchmark --workspace=backend
+
+  frontend:
+    name: Frontend (Lint, Test & Build)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test --workspace=frontend
+      - run: npm run build --workspace=frontend

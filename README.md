@@ -106,18 +106,22 @@ npm run test:integration --workspace=backend
 # Frontend unit tests (all 7 ACID checks + API client error handling)
 npm test --workspace=frontend
 
-# 1000-concurrent allocation & same-key idempotency benchmark (requires Docker)
+# 1,000 / 5,000 / 10,000 concurrent allocation & same-key idempotency benchmark (requires Docker)
 npm run benchmark --workspace=backend
 ```
 
 ## Benchmark Results
 
-Measured in GitHub Actions (`ubuntu-latest`, PostgreSQL 16 + Redis 7 service containers, run [`50671585720`](https://github.com/StarksDOOM/overlock/actions/runs/50671585720)):
+Measured in GitHub Actions (`ubuntu-latest`, PostgreSQL 16 + Redis 7 service containers, run [`50671938179`](https://github.com/StarksDOOM/overlock/actions/runs/50671938179), `stock=250` per scenario):
 
-| Scenario (1000 concurrent, stock=250) | Fulfilled | Rejected | Final Stock | Oversells | Duration | Throughput | Latency (p50 / p95 / p99) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `unique-keys` (row-lock contention) | 250 | 750 | 0 avail / 250 res | **0** | 996.5 ms | 1,003.5 req/s | 735.3 / 940.5 / 957.3 ms |
-| `same-key-idempotency` (Redis `SET NX`) | 1 | 999 | 249 avail / 1 res | **0** | 57.7 ms | 17,337.5 req/s | 35.7 / 46.4 / 47.4 ms |
+| Scenario | Concurrency | Fulfilled | Rejected | Final Stock | Oversells | Duration | Throughput | Latency (p50 / p95 / p99) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `unique-keys` (row-lock) | 1,000 | 250 | 750 | 0 avail / 250 res | **0** | 730.8 ms | 1,368.4 req/s | 569.7 / 703.9 / 714.4 ms |
+| `same-key-idempotency` | 1,000 | 1 | 999 | 249 avail / 1 res | **0** | 34.8 ms | 28,747.3 req/s | 24.2 / 29.2 / 29.6 ms |
+| `unique-keys` (row-lock) | 5,000 | 250 | 4,750 | 0 avail / 250 res | **0** | 1,731.5 ms | 2,887.7 req/s | 1,025.1 / 1,614.5 / 1,666.7 ms |
+| `same-key-idempotency` | 5,000 | 1 | 4,999 | 249 avail / 1 res | **0** | 125.8 ms | 39,760.4 req/s | 100.1 / 118.6 / 120.2 ms |
+| `unique-keys` (row-lock) | 10,000 | 250 | 9,750 | 0 avail / 250 res | **0** | 3,210.2 ms | 3,115.0 req/s | 1,787.5 / 2,985.4 / 3,089.2 ms |
+| `same-key-idempotency` | 10,000 | 1 | 9,999 | 249 avail / 1 res | **0** | 260.1 ms | 38,443.9 req/s | 197.3 / 237.7 / 240.9 ms |
 
 ## License
 

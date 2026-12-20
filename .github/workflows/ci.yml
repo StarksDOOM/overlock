@@ -8,7 +8,7 @@ on:
 jobs:
   backend:
     name: Backend (Build, Unit & Integration Tests)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-lite
 
     services:
       postgres:
@@ -52,3 +52,17 @@ jobs:
       - run: npm run db:migrate --workspace=backend
       - run: npm test --workspace=backend
       - run: npm run test:integration --workspace=backend
+
+  frontend:
+    name: Frontend (Lint, Test & Build)
+    runs-on: ubuntu-lite
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test --workspace=frontend
+      - run: npm run build --workspace=frontend

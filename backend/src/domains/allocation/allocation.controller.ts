@@ -6,11 +6,14 @@ import {
   Path,
   Post,
   Query,
+  Request,
   Route,
   Security,
   SuccessResponse,
   Tags,
 } from "tsoa";
+import { Request as ExpressRequest } from "express";
+import { JwtPayload } from "../../auth/authentication";
 import { allocationService } from "./allocation.service";
 import {
   AllocateRequest,
@@ -52,9 +55,13 @@ export class AllocationController extends Controller {
   @SuccessResponse("201", "Created")
   public async allocate(
     @Body() body: AllocateRequest,
+    @Request() req: ExpressRequest & { user: JwtPayload },
     @Header("X-Idempotency-Key") idempotencyKey?: string
   ): Promise<AllocationResult> {
-    const result = await allocationService.allocate(body, idempotencyKey);
+    const result = await allocationService.allocate(
+      { ...body, user_id: req.user.sub },
+      idempotencyKey
+    );
     this.setStatus(result.idempotent_replay ? 200 : 201);
     return result;
   }

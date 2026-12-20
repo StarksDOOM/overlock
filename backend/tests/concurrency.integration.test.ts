@@ -44,4 +44,35 @@ describe("Concurrency Proof (Integration)", () => {
     expect(finalItem.available_stock).toBe(0);
     expect(finalItem.reserved_stock).toBe(5);
   });
+
+  it("deduplicates concurrent requests sharing the same X-Idempotency-Key", async () => {
+    const item = await allocationService.createInventory({
+      name: `Idempotency-Burst-${Date.now()}`,
+      available_stock: 10,
+      currency: "USD",
+    });
+
+    const sharedKey = `same-key-${item.id}`;
+    const attempts = Array.from({ length: 10 }, (_, idx) =>
+      allocationService.allocate(
+        {
+          inventory_id: item.id,
+          user_id: `burst-user-${idx}`,
+          amount: 1,
+        },
+        sharedKey
+      )
+    );
+
+    const results = await Promise.allSettled(attempts);
+    const fulfilled = results.filter((r) => r.status === "fulfilled");
+    const rejected = results.filter((r) => r.status === "rejected");
+
+    expect(fulfilled.length).toBeGreaterThanOrEqual(1);
+    expect(fulfilled.length + rejected.length).toBe(10);
+
+    const finalItem = await allocationService.getInventoryById(item.id);
+    expect(finalItem.available_stock).toBe(9);
+    expect(finalItem.reserved_stock).toBe(1);
+  });
 });

@@ -105,7 +105,19 @@ npm run test:integration --workspace=backend
 
 # Frontend unit tests (all 7 ACID checks + API client error handling)
 npm test --workspace=frontend
+
+# 1000-concurrent allocation & same-key idempotency benchmark (requires Docker)
+npm run benchmark --workspace=backend
 ```
+
+## Benchmark Results
+
+Measured in GitHub Actions (`ubuntu-latest`, PostgreSQL 16 + Redis 7 service containers, run [`50671585720`](https://github.com/StarksDOOM/overlock/actions/runs/50671585720)):
+
+| Scenario (1000 concurrent, stock=250) | Fulfilled | Rejected | Final Stock | Oversells | Duration | Throughput | Latency (p50 / p95 / p99) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `unique-keys` (row-lock contention) | 250 | 750 | 0 avail / 250 res | **0** | 996.5 ms | 1,003.5 req/s | 735.3 / 940.5 / 957.3 ms |
+| `same-key-idempotency` (Redis `SET NX`) | 1 | 999 | 249 avail / 1 res | **0** | 57.7 ms | 17,337.5 req/s | 35.7 / 46.4 / 47.4 ms |
 
 ## License
 

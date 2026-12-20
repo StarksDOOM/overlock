@@ -4,7 +4,10 @@ import { redisClient } from "../config/redis";
 import { runMigrations } from "../config/migrate";
 import { allocationService } from "../domains/allocation/allocation.service";
 
-const REQUESTS = Number(process.env.BENCH_REQUESTS ?? 1000);
+const TIERS = (process.env.BENCH_TIERS ?? "1000,5000,10000")
+  .split(",")
+  .map((v) => Number(v.trim()))
+  .filter((v) => v > 0);
 const INITIAL_STOCK = Number(process.env.BENCH_STOCK ?? 250);
 
 function percentile(sorted: number[], p: number): number {
@@ -14,11 +17,12 @@ function percentile(sorted: number[], p: number): number {
 
 async function runScenario(
   name: string,
+  requests: number,
   stock: number,
   keyFor: (idx: number, itemId: string) => string
 ): Promise<void> {
   const item = await allocationService.createInventory({
-    name: `Bench-${name}-${Date.now()}`,
+    name: `Bench-${name}-${requests}-${Date.now()}`,
     available_stock: stock,
     currency: "USD",
   });
@@ -27,7 +31,7 @@ async function runScenario(
   const start = performance.now();
 
   const results = await Promise.allSettled(
-    Array.from({ length: REQUESTS }, async (_, idx) => {
+    Array.from({ length: requests }, async (_, idx) => {
       const t0 = performance.now();
       try {
         return await allocationService.allocate(
@@ -46,10 +50,10 @@ async function runScenario(
   const finalItem = await allocationService.getInventoryById(item.id);
 
   latencies.sort((a, b) => a - b);
-  const rps = (REQUESTS / (elapsedMs / 1000)).toFixed(1);
+  const rps = (requests / (elapsedMs / 1000)).toFixed(1);
   const oversells = Math.max(0, finalItem.reserved_stock - stock);
 
-  console.log(`\n=== ${name} (${REQUESTS} concurrent, stock=${stock}) ===`);
+  console.log(`\n=== ${name} (${requests} concurrent, stock=${stock}) ===`);
   console.log(`Fulfilled:  ${fulfilled}`);
   console.log(`Rejected:   ${rejected}`);
   console.log(`Available:  ${finalItem.available_stock}`);
@@ -62,7 +66,7 @@ async function runScenario(
   );
 
   if (oversells > 0 || finalItem.available_stock < 0) {
-    throw new Error(`${name}: oversell detected (oversells=${oversells})`);
+    throw new Error(`${name} (${requests}): oversell detected (oversells=${oversells})`);
   }
 }
 
@@ -70,8 +74,10 @@ async function main(): Promise<void> {
   await runMigrations();
   await redisClient.connect();
   try {
-    await runScenario("unique-keys", INITIAL_STOCK, (idx, itemId) => `bench-u-${itemId}-${idx}`);
-    await runScenario("same-key-idempotency", INITIAL_STOCK, (_idx, itemId) => `bench-same-${itemId}`);
+    for (const requests of TIERS) {
+      await runScenario("unique-keys", requests, INITIAL_STOCK, (idx, itemId) => `bench-u-${itemId}-${idx}`);
+      await runScenario("same-key-idempotency", requests, INITIAL_STOCK, (_idx, itemId) => `bench-same-${itemId}`);
+    }
   } finally {
     await pgPool.end();
     redisClient.disconnect();

@@ -148,4 +148,61 @@ describe("AllocationService", () => {
     expect(mockIdemp.release).toHaveBeenCalledWith("idem-fail", "tok-fail");
     expect(mockRelease).toHaveBeenCalled();
   });
+
+  it("recovers completed response from PostgreSQL when Redis is stuck in PROCESSING", async () => {
+    const saved = {
+      allocation: {
+        id: "alloc-recovered",
+        inventory_id: "inv-1",
+        user_id: "u1",
+        amount: 5,
+        status: "LOCKED" as const,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      inventory: {
+        id: "inv-1",
+        name: "Test",
+        available_stock: 95,
+        reserved_stock: 5,
+        currency: "USD",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      idempotent_replay: false,
+    };
+
+    mockIdemp.get.mockResolvedValue({
+      status: "PROCESSING",
+      requestHash: "req-hash-1",
+      token: "stale-tok",
+    });
+    mockQuery
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // INSERT ON CONFLICT DO NOTHING
+      .mockResolvedValueOnce({
+        rows: [{
+          key: "idem-stale",
+          request_hash: "req-hash-1",
+          status: "COMPLETED",
+          response: saved,
+        }],
+      }) // SELECT idempotency_keys FOR UPDATE
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await service.allocate(
+      { inventory_id: "inv-1", user_id: "u1", amount: 5 },
+      "idem-stale"
+    );
+
+    expect(result.idempotent_replay).toBe(true);
+    expect(result.allocation.id).toBe("alloc-recovered");
+    expect(mockIdemp.storeResponse).toHaveBeenCalledWith(
+      "idem-stale",
+      saved,
+      "req-hash-1",
+      undefined
+    );
+    expect(mockRelease).toHaveBeenCalled();
+  });
 });

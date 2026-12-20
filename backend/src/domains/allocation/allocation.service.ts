@@ -137,22 +137,15 @@ export class AllocationService {
             });
             return { ...existing.response, idempotent_replay: true };
           }
-          throw new HttpError(
-            409,
-            "IDEMPOTENCY_IN_PROGRESS",
-            "A request with this X-Idempotency-Key is currently being processed"
-          );
+          // Redis PROCESSING is not authoritative: fall through to PostgreSQL
+          // so completed commits can be recovered immediately after a crash.
+        } else {
+          const acquiredToken = await idempotencyService.acquire(idempotencyKey, requestHash);
+          if (acquiredToken) {
+            leaseToken = acquiredToken;
+          }
+          // If lease could not be acquired, fall through to PostgreSQL as the source of truth.
         }
-
-        const acquiredToken = await idempotencyService.acquire(idempotencyKey, requestHash);
-        if (!acquiredToken) {
-          throw new HttpError(
-            409,
-            "IDEMPOTENCY_CONFLICT",
-            "Concurrent duplicate request detected for this X-Idempotency-Key"
-          );
-        }
-        leaseToken = acquiredToken;
       } catch (err) {
         if (err instanceof HttpError) {
           throw err;

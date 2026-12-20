@@ -52,6 +52,7 @@ jobs:
       - run: npm run db:migrate --workspace=backend
       - run: npm test --workspace=backend
       - run: npm run test:integration --workspace=backend
+      - run: npm run benchmark --workspace=backend
 
   frontend:
     name: Frontend (Lint, Test & Build)

@@ -42,7 +42,12 @@ export function expressAuthentication(
         reject(new AuthError("Invalid or expired JWT token"));
         return;
       }
-      resolve(decoded as JwtPayload);
+      const payload = decoded as JwtPayload;
+      if (!payload.sub || typeof payload.sub !== "string" || !payload.sub.trim()) {
+        reject(new AuthError("JWT subject (sub) is required"));
+        return;
+      }
+      resolve({ ...payload, sub: payload.sub.trim() });
     });
   });
 }

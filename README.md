@@ -20,7 +20,7 @@ Under bursty traffic, naive check-then-update inventory APIs oversell stock and 
 
 ```mermaid
 flowchart LR
-  UI["Next.js Dashboard\n(Concurrency Controller + ACID Auditor)"] -->|REST + JWT + X-Idempotency-Key| API["Express + TSOA API"]
+  UI["Next.js Dashboard\n(Concurrency Controller + Ledger Invariant Checks)"] -->|REST + JWT + X-Idempotency-Key| API["Express + TSOA API"]
   API --> WS["WebSocket Broadcaster (/ws)"]
   WS -.->|Live Events| UI
   API -->|SET NX EX / Replay| Redis[("Redis 7\nIdempotency Layer")]
@@ -47,8 +47,8 @@ overlock/
 ├── frontend/                 # @overlock/frontend — Next.js App Router + Tailwind
 │   ├── src/
 │   │   ├── app/              # Dark-mode operational dashboard
-│   │   └── lib/              # api-client.ts & acid-validator.ts (7 ACID checks)
-│   └── __tests__/            # Unit tests for ACID validator & API client
+│   │   └── lib/              # api-client.ts & acid-validator.ts (7 ledger invariant checks)
+│   └── __tests__/            # Unit tests for ledger invariant validator & API client
 ├── .github/workflows/ci.yml  # CI: Postgres 16 + Redis 7 services, build & test suites
 └── docker-compose.yml        # Local Postgres 16 + Redis 7 stack
 ```
@@ -89,7 +89,7 @@ npm run dev --workspace=frontend
 | `POST` | `/api/v1/allocations` | JWT | Allocate stock (`X-Idempotency-Key` supported) |
 | `POST` | `/api/v1/allocations/{id}/settle` | JWT | Settle a `LOCKED` allocation |
 | `POST` | `/api/v1/allocations/{id}/release` | JWT | Release a `LOCKED` allocation back to stock |
-| `GET` | `/api/v1/audit` | Public | Ledger aggregate snapshot for ACID checks |
+| `GET` | `/api/v1/audit` | Public | Ledger aggregate snapshot for invariant checks |
 | `GET` | `/api/v1/telemetry/anomalies` | Public | Recent anomaly records |
 | `GET` | `/api/v1/telemetry/summary` | Public | Anomaly counts & uptime |
 | `GET` | `/docs` | Public | Interactive Swagger UI (OpenAPI 3.0) |
@@ -103,7 +103,7 @@ npm test --workspace=backend
 # Backend concurrency proof (10 concurrent writes via Promise.allSettled — requires Docker)
 npm run test:integration --workspace=backend
 
-# Frontend unit tests (all 7 ACID checks + API client error handling)
+# Frontend unit tests (all 7 ledger invariant checks + API client error handling)
 npm test --workspace=frontend
 
 # 1,000 / 5,000 / 10,000 concurrent allocation & same-key idempotency benchmark (requires Docker)

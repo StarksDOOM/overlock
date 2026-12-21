@@ -207,11 +207,11 @@ export default function DashboardPage() {
           </div>
         </section>
 
-        {/* ACID Integrity Auditor */}
+        {/* Ledger Invariant Checks */}
         <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 lg:col-span-2">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold uppercase tracking-wider text-cyan-400">
-              ACID Integrity Auditor (7 Checks)
+              Ledger Invariant Checks (7 Sanity Checks)
             </h2>
             {auditChecks.length > 0 && (
               <span className="font-mono text-xs text-emerald-400">
@@ -221,8 +221,8 @@ export default function DashboardPage() {
           </div>
           {auditChecks.length === 0 ? (
             <p className="mt-6 text-sm text-slate-500">
-              Run a concurrency burst to capture before/after snapshots and verify all 7 ACID
-              invariants.
+              Run a concurrency burst to capture before/after snapshots and verify all 7 ledger
+              invariant sanity checks.
             </p>
           ) : (
             <div className="mt-4 grid gap-2 sm:grid-cols-2">

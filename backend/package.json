@@ -14,7 +14,8 @@
     "test": "jest --runInBand",
     "test:integration": "jest --config jest.integration.config.ts --runInBand",
     "benchmark": "node build/src/scripts/benchmark.js",
-    "db:migrate": "node build/src/config/migrate.js"
+    "db:migrate": "node build/src/config/migrate.js",
+    "db:seed": "node build/src/config/seed.js"
   },
   "keywords": [
     "tsoa",
